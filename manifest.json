@@ -1,0 +1,9 @@
+{
+  "name": "Scan & Write",
+  "short_name": "Scan&Write",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#000000",
+  "theme_color": "#111111"
+}
