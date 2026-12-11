@@ -1,11 +1,11 @@
 # Scan & Write
 
-Scan a QR code with the camera and write its link to an NFC card in one step.
+Scan a QR code with the camera and write its link to an NFC card.
 
-- Works in **Chrome on Android** with NFC turned on (uses Web NFC, which needs https).
-- Flow: Start → point at a QR code → tap the card → it writes, clears, and goes back to the camera.
+- Works in **Chrome on Android** with NFC turned on (Web NFC needs https). Hosted on Vercel from this repo.
+- Flow: Start → point at a QR code → tap the screen → tap the card → green tick, and it goes back to the camera.
 - If a write fails, tap **Retry** in the middle of the screen.
-- "Confirm first" (top right) shows the link before writing. Off by default.
+- Top bar: written counter, Refresh, Confirm first (show the link before writing), Camera off/on, Lens, Zoom.
 
-## For agents and maintainers
-Start at [AGENTS.md](AGENTS.md). Changes run through `stages/` (request, build, verify, release).
+**Designer or developer picking this up?** Start at [handover/README.md](handover/README.md).
+Agents and maintainers start at [AGENTS.md](AGENTS.md).
