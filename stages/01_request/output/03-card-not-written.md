@@ -15,3 +15,7 @@ none
 
 ## Done when
 - On the owner's phone, tapping the card either writes it or shows one of the messages above.
+
+## Update
+Owner: "nothing. Its not reading nor writing." (2026-12-11). Chrome gets no tap at all.
+- Camera is now switched off while waiting for a card (some phones pause NFC while the camera runs), and back on after.

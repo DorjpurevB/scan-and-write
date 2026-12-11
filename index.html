@@ -195,6 +195,7 @@
 
   async function writeUrl(url) {
     state = 'writing';
+    stopCamera();
     document.body.className = 'writing';
     setStatus('Tap your card to the back of the phone', url);
     $('tapIcon').textContent = '📶'; $('tapText').textContent = 'Tap your card';
@@ -235,8 +236,21 @@
     }
   }
 
+  // Some phones stop NFC polling while the camera is open, so the camera is
+  // switched off while waiting for a card and switched back on afterwards.
+  async function startCamera() {
+    if (video.srcObject) return;
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    video.srcObject = stream; await video.play();
+  }
+  function stopCamera() {
+    if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
+  }
+
   function backToScanning() {
     if (abortCtl) { abortCtl.abort(); abortCtl = null; }
+    startCamera().catch(e => setStatus('Camera did not restart: ' + (e.message || e.name)));
     document.body.className = '';
     show('tap', false); show('cancelBtns', false); show('confirmBtns', false); show('retryBtns', false);
     setStatus('Point at a QR code');
@@ -268,9 +282,7 @@
       if (e.name === 'NotReadableError') { err.textContent = 'NFC is off. Turn it on in your phone settings, then try again.'; return; }
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-      video.srcObject = stream; await video.play();
+      await startCamera();
       await initDecoder();
     } catch (e) {
       err.textContent = e.name === 'NotAllowedError' ? 'Camera permission was blocked. Allow the camera for this site, then try again.' : (e.message || String(e));
