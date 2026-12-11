@@ -18,10 +18,10 @@ const out = path.join(root, 'stages/03_verify/output/check.md');
       // Mock reader: scan() registers it; window.__tap() simulates a card touching the phone.
       // Mock reader: write() waits until window.__tap() simulates a card touching the phone.
       window.NDEFReader = class { async scan() {} async write(msg, opt) {
-        await new Promise((r, j) => { window.__pending = r; opt && opt.signal && opt.signal.addEventListener('abort', () => { const e = new Error('a'); e.name = 'AbortError'; j(e); }); });
+        await new Promise((r, j) => { window.__pending = r; if (window.__auto && msg.records[0].recordType === 'url') setTimeout(r, 50); opt && opt.signal && opt.signal.addEventListener('abort', () => { const e = new Error('a'); e.name = 'AbortError'; j(e); }); });
         if (window.__fail-- > 0) { const e = new Error('x'); e.name = 'NetworkError'; throw e; }
-        window.__writes.push(msg.records[0].data); } };
-      window.__tap = () => window.__pending && window.__pending();
+        if (msg.records[0].recordType === 'url') window.__writes.push(msg.records[0].data); } };
+      window.__tap = () => { window.__auto = true; window.__pending && window.__pending(); };
       window.BarcodeDetector = class { static async getSupportedFormats() { return ['qr_code']; }
         async detect() { return window.__code ? [{ rawValue: window.__code }] : []; } };
     });

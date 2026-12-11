@@ -221,7 +221,18 @@
     const ctl = nfcCtl = new AbortController();
     try {
       const w = new NDEFReader();
-      await w.write({ records: [{ recordType: 'url', data: url }] }, { signal: ctl.signal, overwrite: true });
+      // Some cards only take a link after their memory is cleared, so each tap does:
+      // 1) write an empty record (clears the card), 2) write the link, retrying it once.
+      await w.write({ records: [{ recordType: 'empty' }] }, { signal: ctl.signal, overwrite: true });
+      if (ctl !== nfcCtl) return;
+      $('diag').textContent = 'Card cleared, writing link…';
+      const msg = { records: [{ recordType: 'url', data: url }] };
+      try { await w.write(msg, { signal: ctl.signal, overwrite: true }); }
+      catch (e) {
+        if (e.name === 'AbortError' || ctl !== nfcCtl) throw e;
+        $('diag').textContent = 'Retrying…';
+        await w.write(msg, { signal: ctl.signal, overwrite: true });
+      }
       if (ctl !== nfcCtl) return;
       onWritten(url);
     } catch (e) {
