@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NFC test</title>
+<style>body{font-family:system-ui,sans-serif;background:#111;color:#fff;padding:20px;font-size:17px}
+button{font:inherit;font-weight:600;padding:14px 20px;margin:6px 0;border:0;border-radius:12px;width:100%}
+#log{white-space:pre-wrap;font-family:monospace;font-size:14px;background:#000;padding:12px;border-radius:10px;margin-top:12px;min-height:200px}</style>
+</head><body>
+<h2>NFC test (no camera)</h2>
+<p>Tap a button, then hold a card to the middle of the phone's back.</p>
+<button id="read">1. Read a card</button>
+<button id="write">2. Write https://example.com to a card</button>
+<div id="log"></div>
+<script>
+const log = m => { document.getElementById('log').textContent += new Date().toLocaleTimeString() + '  ' + m + '\n'; };
+log('Browser: ' + navigator.userAgent);
+log('Web NFC available: ' + ('NDEFReader' in window));
+if (navigator.permissions) navigator.permissions.query({ name: 'nfc' }).then(p => log('NFC permission: ' + p.state)).catch(e => log('Permission check failed: ' + e.name));
+let ctl;
+document.getElementById('read').onclick = async () => {
+  if (ctl) ctl.abort(); ctl = new AbortController();
+  try {
+    const r = new NDEFReader();
+    r.onreading = e => log('READ ok. Serial ' + e.serialNumber + ', records: ' + e.message.records.map(x => x.recordType).join(', '));
+    r.onreadingerror = () => log('Card seen but not readable (not NDEF).');
+    await r.scan({ signal: ctl.signal });
+    log('Listening… hold a card to the phone.');
+  } catch (e) { log('Read failed: ' + e.name + ' - ' + e.message); }
+};
+document.getElementById('write').onclick = async () => {
+  if (ctl) ctl.abort(); ctl = new AbortController();
+  try {
+    log('Waiting for a card to write…');
+    await new NDEFReader().write({ records: [{ recordType: 'url', data: 'https://example.com' }] }, { signal: ctl.signal, overwrite: true });
+    log('WRITE ok.');
+  } catch (e) { log('Write failed: ' + e.name + ' - ' + e.message); }
+};
+</script></body></html>
