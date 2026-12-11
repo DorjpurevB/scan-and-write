@@ -209,7 +209,7 @@
 
   // A scanned link is written on a fresh page with the camera never started, which is
   // the setup that writes reliably on the owner's phone (same as nfc-test.html).
-  function writeUrl(url) { state = 'handoff'; stopCamera(); reloadInto({ pendingUrl: url }); }
+  function writeUrl(url) { state = 'handoff'; stopCamera(); setTimeout(() => reloadInto({ pendingUrl: url }), 250); }
 
   function startWriting(url) {
     state = 'writing';
@@ -277,9 +277,20 @@
   // switched off while waiting for a card and switched back on afterwards.
   async function startCamera() {
     if (video.srcObject) return;
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-    video.srcObject = stream; await video.play();
+    // Right after a reload the previous page may still be releasing the camera
+    // ("Could not start video source"), so retry for a few seconds.
+    for (let i = 0; ; i++) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        video.srcObject = stream; await video.play();
+        return;
+      } catch (e) {
+        if (e.name !== 'NotReadableError' && e.name !== 'AbortError' || i >= 8) throw e;
+        setStatus('Starting camera…');
+        await new Promise(r => setTimeout(r, 500));
+      }
+    }
   }
   function stopCamera() {
     if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
@@ -316,7 +327,10 @@
       await startCamera();
       await initDecoder();
     } catch (e) {
-      err.textContent = e.name === 'NotAllowedError' ? 'Camera permission was blocked. Allow the camera for this site, then try again.' : (e.message || String(e));
+      err.textContent = e.name === 'NotAllowedError' ? 'Camera permission was blocked. Allow the camera for this site, then try again.'
+        : e.name === 'NotReadableError' ? 'The camera is busy. Close other tabs or apps using the camera, then tap Start.'
+        : (e.message || String(e));
+      show('overlay', true);
       return false;
     }
     keepAwake();
