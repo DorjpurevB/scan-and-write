@@ -1,0 +1,6 @@
+# Only the site is deployed. Workspace files stay in the repo.
+stages/
+_shared/
+_templates/
+_tools/
+*.md

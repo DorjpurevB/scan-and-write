@@ -1,12 +1,12 @@
 # Scan & Write - entry file
 
-A one-page Android web app that scans a QR code and writes its link to an NFC card; each change to it runs through `stages/` and ships to GitHub Pages.
+A one-page Android web app that scans a QR code and writes its link to an NFC card; each change to it runs through `stages/` and ships to Vercel.
 
 ## Where things live
 
 | Path | What it holds |
 |---|---|
-| `index.html`, `manifest.json`, `.nojekyll` | the product: the live site. Kept at the root because GitHub Pages serves `main` / root (deliberate break of factory-vs-product) |
+| `index.html`, `manifest.json` | the product: the live site. Kept at the root because Vercel serves the repo root as a static site (deliberate break of factory-vs-product); `.vercelignore` keeps everything else off the site |
 | `stages/` | the change pipeline, in order: request → build → verify → release |
 | `_shared/` | factory: the owner's requirements and Web NFC platform rules |
 | `_templates/` | blank starters: a new change request is a copy |

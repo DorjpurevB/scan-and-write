@@ -12,7 +12,7 @@ Do NOT load: old requests, `_tools/links.py`, other stages' outputs.
 
 ## Process
 1. If no agreed request exists, stop and say so.
-2. Edit `index.html` (one self-contained file: HTML, CSS and JS inline) and `manifest.json` in place. They stay at the root for GitHub Pages.
+2. Edit `index.html` (one self-contained file: HTML, CSS and JS inline) and `manifest.json` in place. They stay at the root, which Vercel serves.
 3. Update `_tools/simulate.js` so it exercises the new behaviour.
 4. Update `README.md` if what a person does changes.
 

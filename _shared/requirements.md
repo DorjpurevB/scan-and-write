@@ -16,4 +16,4 @@ Now: scan the QR code and write. Nothing in between.
 7. The same QR code still in view must not trigger a second write; it has to leave the camera first.
 8. A QR code with no link shows a short warning and keeps scanning.
 9. The screen stays awake while the app is open.
-10. The repo is public (needed for free Pages). Nothing private goes in it.
+10. Hosted on Vercel from this repo; every push to `main` redeploys. Only `index.html` and `manifest.json` are served (see `.vercelignore`).
