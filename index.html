@@ -33,6 +33,9 @@
     animation:pulse 1.2s ease-in-out infinite; display:flex; align-items:center; justify-content:center; font-size:56px; }
   @keyframes pulse { 0%,100% { transform:scale(.92); opacity:.7 } 50% { transform:scale(1.05); opacity:1 } }
   body.writing #frame { border-color:var(--warn); }
+  body.paused #frame { display:none; }
+  body.arming #tap { pointer-events:auto; cursor:pointer; }
+  body.arming #tap .ring { animation:none; border-style:dashed; }
   body.ok #tap { background:rgba(29,185,84,.88); }
   body.ok #tap .ring { animation:none; border-color:#fff; }
   body.err #tap { background:rgba(229,72,77,.85); }
@@ -50,6 +53,7 @@
 <button id="refreshBtn" class="secondary" style="position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:20;font-size:15px;padding:8px 16px;margin:0;background:rgba(0,0,0,.6)">↻ Refresh</button>
 <div id="camBtns" style="position:fixed;top:calc(60px + env(safe-area-inset-top));right:12px;display:flex;gap:8px">
   <button id="zoomBtn" class="secondary hidden" style="font-size:15px;padding:8px 14px">1×</button>
+  <button id="camBtn" class="secondary" style="font-size:15px;padding:8px 14px">Camera off</button>
   <button id="lensBtn" class="secondary" style="font-size:15px;padding:8px 14px">Lens</button>
 </div>
 <div id="settings">
@@ -72,9 +76,8 @@
   <div class="ring" id="tapIcon">📶</div>
   <p id="tapText" style="font-size:22px;font-weight:600;margin:22px 20px 0">Tap your card</p>
   <p id="diag" style="font-size:14px;opacity:.8;margin:12px 24px 0;min-height:1.2em"></p>
-  <div id="nudgeBtns" class="hidden" style="margin-top:22px;pointer-events:auto">
-    <button id="nudgeBtn" style="font-size:20px;padding:16px 32px">Write now</button>
-    <p style="font-size:14px;opacity:.75;margin:8px 24px 0">Card not detected? Tap Write now, then tap the card.</p>
+  <div id="nudgeBtns" class="hidden" style="margin-top:28px;pointer-events:auto">
+    <button id="cancelWriteBtn" class="secondary">Cancel</button>
   </div>
   <div id="retryBtns" class="hidden" style="margin-top:22px;pointer-events:auto">
     <button id="retryBtn" style="font-size:22px;padding:18px 44px">Retry</button><br>
@@ -111,10 +114,16 @@
   // Chrome on the owner's phone (Galaxy S23+) completes only one NFC write per page
   // load. So after every card the page reloads itself, and comes back straight to the
   // camera (or straight to "Tap your card" for a Retry). sessionStorage carries that over.
-  const saved = JSON.parse(sessionStorage.getItem('sw') || '{}');
+  // 'swRunning' stays set for the whole tab session (any reload skips the Start screen);
+  // the one-off hand-over ('sw': pendingUrl / lastUrl) is read once.
+  const saved = Object.assign(JSON.parse(sessionStorage.getItem('sw') || '{}'),
+    { running: sessionStorage.getItem('swRunning') === '1' });
   sessionStorage.removeItem('sw');
+  let reloading = false;
   function reloadInto(next) {
-    sessionStorage.setItem('sw', JSON.stringify(Object.assign({ running: true }, next)));
+    if (reloading) return; reloading = true;
+    sessionStorage.setItem('swRunning', '1');
+    sessionStorage.setItem('sw', JSON.stringify(next || {}));
     location.reload();
   }
   // The link just written stays ignored while its QR code is still in view.
@@ -216,18 +225,25 @@
   // the setup that writes reliably on the owner's phone (same as nfc-test.html).
   function writeUrl(url) { state = 'handoff'; stopCamera(); setTimeout(() => reloadInto({ pendingUrl: url }), 250); }
 
+  // On the owner's phone Chrome only listens for NFC when the write starts from a tap
+  // on the screen, so the whole "Tap the screen" overlay is the button.
   function startWriting(url) {
     state = 'writing';
-    document.body.className = 'writing';
-    setStatus('Tap your card to the back of the phone', url);
-    $('tapIcon').textContent = '📶'; $('tapText').textContent = 'Tap your card';
-    show('tap', true); show('cancelBtns', true);
-
-    show('retryBtns', false); show('nudgeBtns', true); $('diag').textContent = '';
+    document.body.className = 'writing arming';
+    setStatus('Tap the screen, then tap your card', url);
+    $('tapIcon').textContent = '👆'; $('tapText').textContent = 'Tap the screen to write';
+    show('tap', true); show('cancelBtns', false);
+    show('retryBtns', false); show('nudgeBtns', true); $('diag').textContent = url;
     pendingUrl = url;
-    doWrite();   // try straight away; the "Write now" button restarts it from a tap
   }
-  $('nudgeBtn').onclick = () => { $('diag').textContent = 'Ready. Tap the card now.'; doWrite(); };
+  $('tap').onclick = e => {
+    if (state !== 'writing' || e.target.closest('button')) return;
+    document.body.className = 'writing';
+    $('tapIcon').textContent = '📶'; $('tapText').textContent = 'Now tap your card';
+    setStatus('Hold the card to the back of the phone', pendingUrl);
+    doWrite();
+  };
+  $('cancelWriteBtn').onclick = () => reloadInto({});
 
   // Each attempt is a fresh reader that waits for a card and writes the pending
   // link to it. This is what worked on the owner's phone from the test page.
@@ -259,7 +275,11 @@
     show('cancelBtns', false); show('nudgeBtns', false);
     if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
     beep(1500, 150);
-    setTimeout(() => reloadInto({ lastUrl: url }), 1200);   // fresh page: link cleared, camera back
+    // Keep Chrome holding NFC for a moment so the card still on the phone isn't
+    // re-read (or grabbed by Android's "Choose an action" popup), then reload:
+    // fresh page, link cleared, camera back on.
+    try { new NDEFReader().scan().catch(() => {}); } catch (_) {}
+    setTimeout(() => reloadInto({ lastUrl: url }), 1500);
   }
 
   function onWriteFailed(url, e) {
@@ -273,7 +293,7 @@
               : 'Write failed. Hold the card still and try again.';
     $('tapText').textContent = msg; $('diag').textContent = e.name + ': ' + e.message; setStatus('Write failed', url);
     show('cancelBtns', false); show('nudgeBtns', false); show('retryBtns', true);
-    $('retryBtn').onclick = () => reloadInto({ pendingUrl: url });
+    $('retryBtn').onclick = () => reloadInto({ pendingUrl: url });   // fresh page, then tap the screen again
     if (navigator.vibrate) navigator.vibrate(300);
     beep(300, 250);
   }
@@ -356,6 +376,7 @@
     const i = cams.findIndex(c => c.deviceId === cur);
     const next = cams[(i + 1) % cams.length];
     localStorage.setItem('camId', next.deviceId);
+    if (state === 'paused') { setStatus('Camera is off (lens: ' + (next.label || 'next') + ')'); return; }
     stopCamera(); await startCamera();
     setStatus('Camera: ' + (next.label || 'next lens'));
   };
@@ -378,9 +399,30 @@
   async function keepAwake() {
     try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
   }
+  async function retryCamera() {
+    if (state !== 'scanning' || video.srcObject || document.visibilityState !== 'visible') return;
+    try { await startCamera(); await initDecoder(); setStatus('Point at a QR code'); }
+    catch (_) { setStatus('Camera busy. Tap Camera on to try again.'); setCamBtn(false); state = 'paused'; }
+  }
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && state !== 'idle') keepAwake();
+    if (document.visibilityState !== 'visible' || state === 'idle') return;
+    keepAwake();
+    if (state === 'scanning' && !video.srcObject) retryCamera();
   });
+
+  // Camera on/off. Off pauses scanning and frees the camera; a write turns it back on.
+  function setCamBtn(on) { $('camBtn').textContent = on ? 'Camera off' : 'Camera on'; }
+  $('camBtn').onclick = async () => {
+    if (state === 'scanning' || state === 'confirm') {
+      stopCamera(); state = 'paused'; setCamBtn(false);
+      show('confirmBtns', false); document.body.className = 'paused';
+      setStatus('Camera is off', '');
+    } else if (state === 'paused') {
+      setStatus('Starting camera…'); document.body.className = '';
+      try { await startCamera(); await initDecoder(); state = 'scanning'; setCamBtn(true); setStatus('Point at a QR code'); }
+      catch (e) { setStatus('Camera did not start: ' + (e.message || e.name)); }
+    }
+  };
 
   async function nfcPermission() {
     try { return (await navigator.permissions.query({ name: 'nfc' })).state; } catch (_) { return 'unknown'; }
@@ -395,6 +437,11 @@
       await startCamera();
       await initDecoder();
     } catch (e) {
+      if (saved.running && e.name !== 'NotAllowedError') {   // after a write: keep trying, no Start screen
+        show('overlay', false); state = 'scanning'; scanLoop();
+        setStatus('Starting camera…'); setTimeout(retryCamera, 1000);
+        return true;
+      }
       err.textContent = e.name === 'NotAllowedError' ? 'Camera permission was blocked. Allow the camera for this site, then try again.'
         : e.name === 'NotReadableError' ? 'The camera is busy. Close other tabs or apps using the camera, then tap Start.'
         : (e.message || String(e));

@@ -28,37 +28,62 @@ const out = path.join(root, 'stages/03_verify/output/check.md');
       window.BarcodeDetector = class { static async getSupportedFormats() { return ['qr_code']; }
         async detect() { const c = ss.getItem('__code'); return c ? [{ rawValue: c }] : []; } };
     });
-    await p.goto('file://' + path.join(root, 'index.html'));
-    await p.click('#startBtn'); await p.waitForFunction(() => document.getElementById('status').textContent === 'Point at a QR code' && document.getElementById('video').srcObject, null, { timeout: 10000 });
+    // Serve over http: file:// pages can lose sessionStorage across reloads.
+    const server = require('http').createServer((req, res) => {
+      const f = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/^\/$/, '/index.html'));
+      fs.readFile(f, (e, d) => { if (e) { res.writeHead(404); res.end(); return; }
+        res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); res.end(d); });
+    });
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    process.on('exit', () => server.close());
+    await p.goto('http://127.0.0.1:' + server.address().port + '/');
     const writes = () => p.evaluate(() => JSON.parse(sessionStorage.getItem('__writes') || '[]'));
     const code = c => p.evaluate(c => sessionStorage.setItem('__code', c), c);
     const tap = () => p.evaluate(() => window.__tap());
+    // Wait (across the app's self-reloads) until the screen matches; false on timeout.
+    const until = (fn, ms = 15000) => p.waitForFunction(fn, null, { timeout: ms, polling: 100 }).then(() => true, () => false);
+    const scanning = () => until(() => !document.getElementById('overlay').classList.contains('hidden') === false
+      && document.getElementById('video').srcObject && document.getElementById('status').textContent === 'Point at a QR code');
+    const writeScreen = () => until(() => document.getElementById('tapText').textContent === 'Tap the screen to write');
 
-    await code('https://example.com/a'); await p.waitForTimeout(2000);
-    check('scan hands off to a fresh page that waits for the card, with Write now',
-      (await writes()).length === 0 && await p.isVisible('#nudgeBtn') && (await p.evaluate(() => !document.getElementById('video').srcObject)));
-    await tap(); await p.waitForTimeout(500);
-    check('failed write shows Retry in the middle', await p.isVisible('#retryBtn'));
-    await p.click('#retryBtn'); await p.waitForTimeout(800);
-    await tap(); await p.waitForTimeout(400);
-    check('Retry writes the same link', JSON.stringify(await writes()) === '["https://example.com/a"]');
-    await p.waitForTimeout(2000);
-    check('after success the link is cleared and camera is back',
-      (await p.textContent('#url')) === '' && (await p.textContent('#status')) === 'Point at a QR code' && !(await p.isVisible('#overlay')));
+    await p.click('#startBtn');
+    check('Start opens the camera', await scanning());
+
+    await code('https://example.com/a');
+    check('scan hands off to a fresh camera-free page asking to tap the screen',
+      await writeScreen() && (await writes()).length === 0 && await p.evaluate(() => !document.getElementById('video').srcObject));
+    await p.click('#tapIcon');
+    check('tapping the screen starts the write', (await p.textContent('#tapText')) === 'Now tap your card');
+    await tap();
+    check('failed write shows Retry in the middle', await until(() => !document.getElementById('retryBtn').closest('.hidden')));
+    await p.click('#retryBtn');
+    check('Retry returns to the write screen', await writeScreen());
+    await p.click('#tapIcon'); await tap();
+    check('Retry writes the same link', await until(() => document.getElementById('tapText').textContent === 'Written')
+      && JSON.stringify(await writes()) === '["https://example.com/a"]');
+    check('after success the link is cleared and camera is back', await scanning() && (await p.textContent('#url')) === '');
     await p.waitForTimeout(1500);
     check('same QR still in view is not written twice', !(await p.isVisible('#tap')) && (await writes()).length === 1);
-    await code('https://example.com/b'); await p.waitForTimeout(1200);
-    await tap(); await p.waitForTimeout(400);
-    check('next QR goes straight to writing, no confirm', (await writes()).at(-1) === 'https://example.com/b');
-    await p.waitForTimeout(2200);
-    await code('hello'); await p.waitForTimeout(600);
-    check('QR without a link warns and keeps scanning', (await p.textContent('#status')) === 'That QR code has no link');
-    await code(''); await p.click('#refreshBtn'); await p.waitForTimeout(1500);
-    check('Refresh reloads back to the camera without the Start screen',
-      !(await p.isVisible('#overlay')) && (await p.textContent('#status')) === 'Point at a QR code');
+
+    await code('https://example.com/b');
+    check('next QR goes straight to the write screen, no confirm', await writeScreen());
+    await p.click('#tapIcon'); await tap();
+    check('next card is written', await until(() => document.getElementById('tapText').textContent === 'Written')
+      && (await writes()).at(-1) === 'https://example.com/b');
+    await scanning();
+    await code('hello');
+    check('QR without a link warns and keeps scanning', await until(() => document.getElementById('status').textContent === 'That QR code has no link'));
+
+    await code(''); await p.click('#camBtn');
+    check('Camera off stops the camera', (await p.textContent('#status')) === 'Camera is off' && await p.evaluate(() => !document.getElementById('video').srcObject));
+    await p.click('#camBtn');
+    check('Camera on starts it again', await scanning());
+    await p.click('#refreshBtn'); await p.waitForTimeout(300);
+    check('Refresh reloads back to the camera without the Start screen', await scanning());
     check('no script errors', errs.length === 0, errs.join('; '));
   } catch (e) {
-    check('test ran to the end', false, e.message.split('\n')[0]);
+    let st = ''; try { st = await b.contexts()[0].pages()[0].evaluate(() => document.getElementById('status').textContent + ' | ' + document.getElementById('tapText').textContent + ' | ' + document.getElementById('startErr').textContent); } catch (_) {}
+    check('test ran to the end', false, e.message.split('\n')[0] + ' [screen: ' + st + ']');
   } finally { await b.close(); }
 
   const failed = results.filter(r => !r.ok);
