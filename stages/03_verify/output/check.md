@@ -9,4 +9,5 @@ pass
 - PASS: same QR still in view is not written twice
 - PASS: next QR goes straight to writing, no confirm
 - PASS: QR without a link warns and keeps scanning
+- PASS: Refresh reloads back to the camera without the Start screen
 - PASS: no script errors

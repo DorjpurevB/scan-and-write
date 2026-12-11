@@ -29,12 +29,12 @@ const out = path.join(root, 'stages/03_verify/output/check.md');
         async detect() { const c = ss.getItem('__code'); return c ? [{ rawValue: c }] : []; } };
     });
     await p.goto('file://' + path.join(root, 'index.html'));
-    await p.click('#startBtn'); await p.waitForTimeout(500);
+    await p.click('#startBtn'); await p.waitForFunction(() => document.getElementById('status').textContent === 'Point at a QR code' && document.getElementById('video').srcObject, null, { timeout: 10000 });
     const writes = () => p.evaluate(() => JSON.parse(sessionStorage.getItem('__writes') || '[]'));
     const code = c => p.evaluate(c => sessionStorage.setItem('__code', c), c);
     const tap = () => p.evaluate(() => window.__tap());
 
-    await code('https://example.com/a'); await p.waitForTimeout(1200);
+    await code('https://example.com/a'); await p.waitForTimeout(2000);
     check('scan hands off to a fresh page that waits for the card, with Write now',
       (await writes()).length === 0 && await p.isVisible('#nudgeBtn') && (await p.evaluate(() => !document.getElementById('video').srcObject)));
     await tap(); await p.waitForTimeout(500);
@@ -53,6 +53,9 @@ const out = path.join(root, 'stages/03_verify/output/check.md');
     await p.waitForTimeout(2200);
     await code('hello'); await p.waitForTimeout(600);
     check('QR without a link warns and keeps scanning', (await p.textContent('#status')) === 'That QR code has no link');
+    await code(''); await p.click('#refreshBtn'); await p.waitForTimeout(1500);
+    check('Refresh reloads back to the camera without the Start screen',
+      !(await p.isVisible('#overlay')) && (await p.textContent('#status')) === 'Point at a QR code');
     check('no script errors', errs.length === 0, errs.join('; '));
   } catch (e) {
     check('test ran to the end', false, e.message.split('\n')[0]);

@@ -47,6 +47,11 @@
 <video id="video" playsinline muted></video>
 <div id="frame"></div>
 <div id="count">Written: <span id="n">0</span></div>
+<button id="refreshBtn" class="secondary" style="position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:20;font-size:15px;padding:8px 16px;margin:0;background:rgba(0,0,0,.6)">↻ Refresh</button>
+<div id="camBtns" style="position:fixed;top:calc(60px + env(safe-area-inset-top));right:12px;display:flex;gap:8px">
+  <button id="zoomBtn" class="secondary hidden" style="font-size:15px;padding:8px 14px">1×</button>
+  <button id="lensBtn" class="secondary" style="font-size:15px;padding:8px 14px">Lens</button>
+</div>
 <div id="settings">
   <label><input type="checkbox" id="confirmToggle"> Confirm first</label>
 </div>
@@ -275,23 +280,86 @@
 
   // Some phones stop NFC polling while the camera is open, so the camera is
   // switched off while waiting for a card and switched back on afterwards.
-  async function startCamera() {
-    if (video.srcObject) return;
-    // Right after a reload the previous page may still be releasing the camera
-    // ("Could not start video source"), so retry for a few seconds.
+  // Chrome on Samsung phones often opens the wide-angle lens, which can't focus up
+  // close. Prefer the main back lens ("camera2 0" / lowest-numbered back camera),
+  // turn on continuous autofocus, and allow zoom for small QR codes.
+  const camConstraints = id => ({ audio: false, video: Object.assign(
+    { width: { ideal: 1920 }, height: { ideal: 1080 } },
+    id ? { deviceId: { exact: id } } : { facingMode: { ideal: 'environment' } }) });
+
+  async function backCameras() {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const back = devs.filter(d => /back|rear|environment/i.test(d.label));
+    const num = d => { const m = d.label.match(/(\d+)/); return m ? Number(m[1]) : 99; };
+    return (back.length ? back : devs).sort((a, b) => num(a) - num(b));
+  }
+
+  async function openStream(id) {
     for (let i = 0; ; i++) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-        video.srcObject = stream; await video.play();
-        return;
-      } catch (e) {
+      try { return await navigator.mediaDevices.getUserMedia(camConstraints(id)); }
+      catch (e) {
+        // Right after a reload the previous page may still be releasing the camera.
+        if (e.name === 'OverconstrainedError' && id) { id = null; continue; }
         if (e.name !== 'NotReadableError' && e.name !== 'AbortError' || i >= 8) throw e;
         setStatus('Starting camera…');
         await new Promise(r => setTimeout(r, 500));
       }
     }
   }
+
+  async function startCamera() {
+    if (video.srcObject) return;
+    let id = localStorage.getItem('camId');
+    let stream = await openStream(id);
+    if (!id) {   // first run: now that labels are visible, switch to the main back lens
+      const cams = await backCameras();
+      const best = cams[0] && cams[0].deviceId;
+      const current = stream.getVideoTracks()[0].getSettings().deviceId;
+      if (best && best !== current) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = await openStream(best);
+      }
+      localStorage.setItem('camId', best || current || '');
+    }
+    video.srcObject = stream; await video.play();
+    await tuneTrack();
+  }
+
+  let zoomLevel = Number(localStorage.getItem('zoom') || 1);
+  async function tuneTrack() {
+    const track = video.srcObject && video.srcObject.getVideoTracks()[0];
+    if (!track || !track.getCapabilities) return;
+    const caps = track.getCapabilities();
+    const adv = {};
+    if (caps.focusMode && caps.focusMode.includes('continuous')) adv.focusMode = 'continuous';
+    if (caps.zoom) adv.zoom = Math.min(Math.max(zoomLevel, caps.zoom.min), caps.zoom.max);
+    show('zoomBtn', !!caps.zoom);
+    $('zoomBtn').textContent = (caps.zoom ? adv.zoom : 1) + '×';
+    try { if (Object.keys(adv).length) await track.applyConstraints({ advanced: [adv] }); } catch (_) {}
+  }
+
+  // Reload the page; carry on without the Start screen if it was already running.
+  $('refreshBtn').onclick = () => {
+    stopCamera();
+    if (state === 'idle') location.reload(); else setTimeout(() => reloadInto({}), 150);
+  };
+
+  $('zoomBtn').onclick = () => {
+    zoomLevel = zoomLevel >= 3 ? 1 : zoomLevel + 1;
+    localStorage.setItem('zoom', zoomLevel);
+    tuneTrack();
+  };
+  $('lensBtn').onclick = async () => {
+    const cams = await backCameras();
+    if (cams.length < 2) { setStatus('Only one camera found'); return; }
+    const cur = localStorage.getItem('camId');
+    const i = cams.findIndex(c => c.deviceId === cur);
+    const next = cams[(i + 1) % cams.length];
+    localStorage.setItem('camId', next.deviceId);
+    stopCamera(); await startCamera();
+    setStatus('Camera: ' + (next.label || 'next lens'));
+  };
+
   function stopCamera() {
     if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
   }

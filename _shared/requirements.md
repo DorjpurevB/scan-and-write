@@ -17,3 +17,5 @@ Now: scan the QR code and write. Nothing in between.
 8. A QR code with no link shows a short warning and keeps scanning.
 9. The screen stays awake while the app is open.
 10. Hosted on Vercel from this repo; every push to `main` redeploys. Only `index.html` and `manifest.json` are served (see `.vercelignore`).
+11. Camera: use the main back lens with continuous autofocus (Samsung Chrome may open the wide lens, which can't focus close). A Zoom button (1×/2×/3×) and a Lens button to switch back cameras; both remembered.
+12. A Refresh button at the top reloads the page and goes straight back to the camera.
