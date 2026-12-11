@@ -66,6 +66,7 @@
 <div id="tap" class="hidden">
   <div class="ring" id="tapIcon">📶</div>
   <p id="tapText" style="font-size:22px;font-weight:600;margin:22px 20px 0">Tap your card</p>
+  <p id="diag" style="font-size:14px;opacity:.8;margin:12px 24px 0;min-height:1.2em"></p>
   <div id="retryBtns" class="hidden" style="margin-top:22px;pointer-events:auto">
     <button id="retryBtn" style="font-size:22px;padding:18px 44px">Retry</button><br>
     <button id="giveUpBtn" class="secondary">Cancel</button>
@@ -199,10 +200,14 @@
     $('tapIcon').textContent = '📶'; $('tapText').textContent = 'Tap your card';
     show('tap', true); show('cancelBtns', true);
 
-    show('retryBtns', false);
+    show('retryBtns', false); $('diag').textContent = '';
     abortCtl = new AbortController();
     try {
       const ndef = new NDEFReader();
+      // Listen while waiting so we can tell the person what the phone sees.
+      ndef.onreading = e => { if (state === 'writing') $('diag').textContent = 'Card detected (' + (e.serialNumber || 'no serial') + '), writing…'; };
+      ndef.onreadingerror = () => { if (state === 'writing') $('diag').textContent = 'Card detected, but Chrome cannot use this card type (not NDEF / NTAG). Try an NTAG213/215/216 card.'; };
+      try { await ndef.scan({ signal: abortCtl.signal }); } catch (_) {}
       await ndef.write({ records: [{ recordType: 'url', data: url }] }, { signal: abortCtl.signal, overwrite: true });
       if (state !== 'writing') return;
       count++; localStorage.setItem('writtenCount', count); $('n').textContent = count;

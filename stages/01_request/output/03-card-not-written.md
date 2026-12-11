@@ -1,0 +1,17 @@
+# Request - card is not written
+
+Status: agreed
+
+## What the owner asked
+"i see tap your card and when i tap it, its now reading. In NFC Tool, it reads" (2026-12-11)
+
+## What changes
+- While waiting for a card, the app also listens for cards and shows what the phone sees under "Tap your card":
+  "Card detected (serial), writing…" or "Chrome cannot use this card type".
+- This tells apart three causes: Chrome never sees the card, sees an unsupported card, or sees it but the write stalls.
+
+## Requirements touched
+none
+
+## Done when
+- On the owner's phone, tapping the card either writes it or shows one of the messages above.
