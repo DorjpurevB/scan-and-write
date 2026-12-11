@@ -16,11 +16,12 @@ const out = path.join(root, 'stages/03_verify/output/check.md');
     await p.addInitScript(() => {
       window.__writes = []; window.__fail = 1;
       // Mock reader: scan() registers it; window.__tap() simulates a card touching the phone.
-      window.NDEFReader = class { async scan() { window.__reader = this; } async write(msg) {
-        await new Promise(r => setTimeout(r, 300));
+      // Mock reader: write() waits until window.__tap() simulates a card touching the phone.
+      window.NDEFReader = class { async scan() {} async write(msg, opt) {
+        await new Promise((r, j) => { window.__pending = r; opt && opt.signal && opt.signal.addEventListener('abort', () => { const e = new Error('a'); e.name = 'AbortError'; j(e); }); });
         if (window.__fail-- > 0) { const e = new Error('x'); e.name = 'NetworkError'; throw e; }
         window.__writes.push(msg.records[0].data); } };
-      window.__tap = () => window.__reader && window.__reader.onreading({ serialNumber: '0c:83:f3:c1' });
+      window.__tap = () => window.__pending && window.__pending();
       window.BarcodeDetector = class { static async getSupportedFormats() { return ['qr_code']; }
         async detect() { return window.__code ? [{ rawValue: window.__code }] : []; } };
     });
@@ -29,7 +30,7 @@ const out = path.join(root, 'stages/03_verify/output/check.md');
     const writes = () => p.evaluate(() => window.__writes);
 
     await p.evaluate(() => window.__code = 'https://example.com/a'); await p.waitForTimeout(600);
-    check('waits for a card before writing', (await writes()).length === 0 && await p.isVisible('#tap'));
+    check('waits for a card before writing, with a Write now button', (await writes()).length === 0 && await p.isVisible('#nudgeBtn'));
     await p.evaluate(() => window.__tap()); await p.waitForTimeout(600);
     check('failed write shows Retry in the middle', await p.isVisible('#retryBtn'));
     await p.click('#retryBtn'); await p.evaluate(() => window.__tap()); await p.waitForTimeout(500);
