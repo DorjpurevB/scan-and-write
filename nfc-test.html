@@ -8,6 +8,7 @@ button{font:inherit;font-weight:600;padding:14px 20px;margin:6px 0;border:0;bord
 </head><body>
 <h2>NFC test (no camera)</h2>
 <p>Tap a button, then hold a card to the middle of the phone's back.</p>
+<button id="stop">0. Stop / cancel</button>
 <button id="read">1. Read a card</button>
 <button id="write">2. Write https://example.com to a card</button>
 <button id="camOn">3. Camera ON</button>
@@ -21,6 +22,7 @@ log('Browser: ' + navigator.userAgent);
 log('Web NFC available: ' + ('NDEFReader' in window));
 if (navigator.permissions) navigator.permissions.query({ name: 'nfc' }).then(p => log('NFC permission: ' + p.state)).catch(e => log('Permission check failed: ' + e.name));
 let ctl;
+document.getElementById('stop').onclick = () => { if (ctl) ctl.abort(); ctl = null; log('Stopped.'); };
 document.getElementById('read').onclick = async () => {
   if (ctl) ctl.abort(); ctl = new AbortController();
   try {
@@ -35,8 +37,13 @@ document.getElementById('write').onclick = async () => {
   if (ctl) ctl.abort(); ctl = new AbortController();
   try {
     log('Waiting for a card to write…');
-    await new NDEFReader().write({ records: [{ recordType: 'url', data: 'https://example.com' }] }, { signal: ctl.signal, overwrite: true });
-    log('WRITE ok.');
+    const w = new NDEFReader();
+    w.onreading = e => log('  card seen ' + e.serialNumber);
+    w.onreadingerror = () => log('  card seen but unreadable');
+    try { await w.scan({ signal: ctl.signal }); } catch (e) { log('  (scan alongside write failed: ' + e.name + ')'); }
+    const t0 = Date.now();
+    await w.write({ records: [{ recordType: 'url', data: 'https://example.com' }] }, { signal: ctl.signal, overwrite: true });
+    log('WRITE ok after ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s.');
   } catch (e) { log('Write failed: ' + e.name + ' - ' + e.message); }
 };
 let stream;
