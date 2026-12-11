@@ -10,6 +10,10 @@ button{font:inherit;font-weight:600;padding:14px 20px;margin:6px 0;border:0;bord
 <p>Tap a button, then hold a card to the middle of the phone's back.</p>
 <button id="read">1. Read a card</button>
 <button id="write">2. Write https://example.com to a card</button>
+<button id="camOn">3. Camera ON</button>
+<button id="camOff">4. Camera OFF</button>
+<button id="wake">5. Keep screen awake ON</button>
+<video id="v" playsinline muted style="width:100%;max-height:160px;background:#222;border-radius:10px;margin-top:6px"></video>
 <div id="log"></div>
 <script>
 const log = m => { document.getElementById('log').textContent += new Date().toLocaleTimeString() + '  ' + m + '\n'; };
@@ -34,5 +38,17 @@ document.getElementById('write').onclick = async () => {
     await new NDEFReader().write({ records: [{ recordType: 'url', data: 'https://example.com' }] }, { signal: ctl.signal, overwrite: true });
     log('WRITE ok.');
   } catch (e) { log('Write failed: ' + e.name + ' - ' + e.message); }
+};
+let stream;
+document.getElementById('camOn').onclick = async () => {
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
+    const v = document.getElementById('v'); v.srcObject = stream; await v.play(); log('Camera ON'); }
+  catch (e) { log('Camera failed: ' + e.name); }
+};
+document.getElementById('camOff').onclick = () => {
+  if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; document.getElementById('v').srcObject = null; log('Camera OFF');
+};
+document.getElementById('wake').onclick = async () => {
+  try { await navigator.wakeLock.request('screen'); log('Keep awake ON'); } catch (e) { log('Wake lock failed: ' + e.name); }
 };
 </script></body></html>
