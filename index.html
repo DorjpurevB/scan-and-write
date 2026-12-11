@@ -98,7 +98,7 @@
   let detector = null;      // BarcodeDetector, if the browser has it
   let jsQR = null;          // fallback decoder
   let state = 'idle';       // idle | scanning | confirm | writing
-  let abortCtl = null;
+  
   let lastWritten = { url: null, seen: 0 };
   let wakeLock = null;
 
@@ -202,38 +202,53 @@
     show('tap', true); show('cancelBtns', true);
 
     show('retryBtns', false); $('diag').textContent = '';
-    abortCtl = new AbortController();
+    pendingUrl = url;   // the reader started on Start writes it when a card is tapped
+  }
+
+  // One NFC reader for the whole session, started from the Start tap (Chrome is
+  // most reliable when NFC begins from a user tap). It keeps listening; when a card
+  // is tapped while a link is waiting, it writes to that card.
+  let nfc = null, pendingUrl = null, busy = false;
+  async function startNfc() {
+    nfc = new NDEFReader();
+    nfc.onreading = e => onCard(e.serialNumber);
+    nfc.onreadingerror = () => {
+      if (state === 'writing') $('diag').textContent = 'Card detected, but Chrome cannot use this card type. Try an NTAG213/215/216 card.';
+    };
+    await nfc.scan();
+  }
+
+  async function onCard(serial) {
+    if (state !== 'writing' || !pendingUrl || busy) return;
+    const url = pendingUrl; busy = true;
+    $('diag').textContent = 'Card detected (' + (serial || 'no serial') + '), writing…';
     try {
-      const ndef = new NDEFReader();
-      // Listen while waiting so we can tell the person what the phone sees.
-      ndef.onreading = e => { if (state === 'writing') $('diag').textContent = 'Card detected (' + (e.serialNumber || 'no serial') + '), writing…'; };
-      ndef.onreadingerror = () => { if (state === 'writing') $('diag').textContent = 'Card detected, but Chrome cannot use this card type (not NDEF / NTAG). Try an NTAG213/215/216 card.'; };
-      try { await ndef.scan({ signal: abortCtl.signal }); } catch (_) {}
-      await ndef.write({ records: [{ recordType: 'url', data: url }] }, { signal: abortCtl.signal, overwrite: true });
+      await nfc.write({ records: [{ recordType: 'url', data: url }] }, { overwrite: true });
       if (state !== 'writing') return;
+      pendingUrl = null;
       count++; localStorage.setItem('writtenCount', count); $('n').textContent = count;
       lastWritten = { url, seen: Date.now() + 1200 };
       document.body.className = 'ok';
-      $('tapIcon').textContent = '✓'; $('tapText').textContent = 'Written';
+      $('tapIcon').textContent = '✓'; $('tapText').textContent = 'Written'; $('diag').textContent = '';
       setStatus('Written ✓', url);
       show('cancelBtns', false);
       if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
       beep(1500, 150);
       setTimeout(backToScanning, 1200);   // clears the link and goes back to the camera
     } catch (e) {
-      if (state !== 'writing' || e.name === 'AbortError') return;
+      if (state !== 'writing') return;
       document.body.className = 'err';
       $('tapIcon').textContent = '!';
       const msg = e.name === 'NotAllowedError' ? 'NFC permission was blocked. Allow NFC for this site in Chrome settings.'
                 : e.name === 'NotSupportedError' ? 'This card cannot be written (it may be locked or not NDEF).'
                 : e.name === 'NotReadableError' ? 'NFC is off. Turn on NFC in your phone settings.'
                 : 'Write failed. Hold the card still and try again.';
-      $('tapText').textContent = msg; setStatus('Write failed', url);
+      $('tapText').textContent = msg; $('diag').textContent = e.name + ': ' + e.message; setStatus('Write failed', url);
       show('cancelBtns', false); show('retryBtns', true);
       $('retryBtn').onclick = () => writeUrl(url);
       if (navigator.vibrate) navigator.vibrate(300);
       beep(300, 250);
-    }
+    } finally { busy = false; }
   }
 
   // Some phones stop NFC polling while the camera is open, so the camera is
@@ -249,7 +264,7 @@
   }
 
   function backToScanning() {
-    if (abortCtl) { abortCtl.abort(); abortCtl = null; }
+    pendingUrl = null;
     startCamera().catch(e => setStatus('Camera did not restart: ' + (e.message || e.name)));
     document.body.className = '';
     show('tap', false); show('cancelBtns', false); show('confirmBtns', false); show('retryBtns', false);
@@ -273,10 +288,8 @@
       return;
     }
     try {
-      // Ask for NFC permission now, while we have the button tap.
-      const probe = new NDEFReader();
-      const ctl = new AbortController();
-      await probe.scan({ signal: ctl.signal }); ctl.abort();
+      // Start NFC now, from the button tap, and keep it running.
+      await startNfc();
     } catch (e) {
       if (e.name === 'NotAllowedError') { err.textContent = 'NFC permission was blocked. Allow NFC for this site, then try again.'; return; }
       if (e.name === 'NotReadableError') { err.textContent = 'NFC is off. Turn it on in your phone settings, then try again.'; return; }

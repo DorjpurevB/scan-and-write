@@ -19,3 +19,4 @@ none
 ## Update
 Owner: "nothing. Its not reading nor writing." (2026-12-11). Chrome gets no tap at all.
 - Camera is now switched off while waiting for a card (some phones pause NFC while the camera runs), and back on after.
+- Owner's test page result: Chrome reads the card and writes it when started from a button tap. So the app now starts one NFC reader from the Start tap, keeps it listening, and writes when a card is tapped while a link is waiting.
