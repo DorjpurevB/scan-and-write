@@ -23,3 +23,4 @@ Owner: "nothing. Its not reading nor writing." (2026-12-11). Chrome gets no tap 
 - Owner: the persistent reader never wrote either, and while "Tap your card" shows, other NFC apps can't read (expected: Chrome holds NFC while it waits).
 - Now: each attempt is a fresh write, same as the test page; a "Write now" button restarts it from a tap.
 - Owner: "this specific card either needs to write twice or format memory first then write." Now each tap clears the card, then writes the link (retried once). Rule 4 updated.
+- Test page results: writes work on a fresh page; "cam on breaks it". Final design: QR scan → page reloads with the link and no camera → write (Write now button as backup) → page reloads back to the camera. The clear-first step was removed (it was a second write).

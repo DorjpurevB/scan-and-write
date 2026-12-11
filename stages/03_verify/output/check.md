@@ -2,7 +2,7 @@ pass
 
 # Verify check - 2026-12-11
 
-- PASS: waits for a card before writing, with a Write now button
+- PASS: scan hands off to a fresh page that waits for the card, with Write now
 - PASS: failed write shows Retry in the middle
 - PASS: Retry writes the same link
 - PASS: after success the link is cleared and camera is back

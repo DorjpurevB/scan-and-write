@@ -10,7 +10,7 @@ Now: scan the QR code and write. Nothing in between.
 1. Platform: Android, Chrome, as a web page (no app store). Added to the home screen, it opens full screen.
 2. Camera opens and scans continuously. A QR code with a link starts a write at once; no confirm step by default.
 3. "Confirm first" is an optional toggle, off by default, remembered on the device.
-4. While writing, the screen says "Tap your card". Each tap first clears the card (empty record), then writes the link as a URL record, retrying the link once. The owner's cards need this ("either needs to write twice or format memory first then write"). A "Write now" button restarts the write from a tap.
+4. While writing, the screen says "Tap your card" and writes the link as a URL record, overwriting the card. The write happens on a fresh page load with the camera off (see `web-nfc.md`). A "Write now" button restarts the write from a tap.
 5. On success: a clear tick, vibrate and beep, then the link is cleared and it goes straight back to the camera.
 6. On failure: a **Retry** button in the middle of the screen (and Cancel). Retry writes the same link again.
 7. The same QR code still in view must not trigger a second write; it has to leave the camera first.

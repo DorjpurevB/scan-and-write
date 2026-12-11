@@ -8,3 +8,4 @@ Every build reads this. These are limits of the platform, not choices.
 - `NotReadableError` usually means NFC is turned off in the phone's settings. `NotAllowedError` means permission was blocked.
 - QR decoding uses Chrome's built-in `BarcodeDetector`; if missing, it loads `jsQR` from jsDelivr.
 - Locking a card (`makeReadOnly`) can't be undone; only add it if the owner asks.
+- On the owner's Galaxy S23+ (Chrome 158), once the page has used the camera, NFC writes stop working, even after the camera is turned off. A page that never started the camera writes fine. So the app hands each scanned link to a fresh page load (no camera) for the write, then reloads back to the camera.

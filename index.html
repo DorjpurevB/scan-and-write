@@ -103,7 +103,17 @@
   let jsQR = null;          // fallback decoder
   let state = 'idle';       // idle | scanning | confirm | writing
   
-  let lastWritten = { url: null, seen: 0 };
+  // Chrome on the owner's phone (Galaxy S23+) completes only one NFC write per page
+  // load. So after every card the page reloads itself, and comes back straight to the
+  // camera (or straight to "Tap your card" for a Retry). sessionStorage carries that over.
+  const saved = JSON.parse(sessionStorage.getItem('sw') || '{}');
+  sessionStorage.removeItem('sw');
+  function reloadInto(next) {
+    sessionStorage.setItem('sw', JSON.stringify(Object.assign({ running: true }, next)));
+    location.reload();
+  }
+  // The link just written stays ignored while its QR code is still in view.
+  let lastWritten = { url: saved.lastUrl || null, seen: saved.lastUrl ? Date.now() + 1200 : 0 };
   let wakeLock = null;
 
   function setStatus(text, url = '') { statusEl.textContent = text; urlEl.textContent = url; }
@@ -197,9 +207,12 @@
     }
   }
 
-  async function writeUrl(url) {
+  // A scanned link is written on a fresh page with the camera never started, which is
+  // the setup that writes reliably on the owner's phone (same as nfc-test.html).
+  function writeUrl(url) { state = 'handoff'; stopCamera(); reloadInto({ pendingUrl: url }); }
+
+  function startWriting(url) {
     state = 'writing';
-    stopCamera();
     document.body.className = 'writing';
     setStatus('Tap your card to the back of the phone', url);
     $('tapIcon').textContent = '📶'; $('tapText').textContent = 'Tap your card';
@@ -220,19 +233,7 @@
     if (nfcCtl) nfcCtl.abort();
     const ctl = nfcCtl = new AbortController();
     try {
-      const w = new NDEFReader();
-      // Some cards only take a link after their memory is cleared, so each tap does:
-      // 1) write an empty record (clears the card), 2) write the link, retrying it once.
-      await w.write({ records: [{ recordType: 'empty' }] }, { signal: ctl.signal, overwrite: true });
-      if (ctl !== nfcCtl) return;
-      $('diag').textContent = 'Card cleared, writing link…';
-      const msg = { records: [{ recordType: 'url', data: url }] };
-      try { await w.write(msg, { signal: ctl.signal, overwrite: true }); }
-      catch (e) {
-        if (e.name === 'AbortError' || ctl !== nfcCtl) throw e;
-        $('diag').textContent = 'Retrying…';
-        await w.write(msg, { signal: ctl.signal, overwrite: true });
-      }
+      await new NDEFReader().write({ records: [{ recordType: 'url', data: url }] }, { signal: ctl.signal, overwrite: true });
       if (ctl !== nfcCtl) return;
       onWritten(url);
     } catch (e) {
@@ -253,7 +254,7 @@
     show('cancelBtns', false); show('nudgeBtns', false);
     if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
     beep(1500, 150);
-    setTimeout(backToScanning, 1200);   // clears the link and goes back to the camera
+    setTimeout(() => reloadInto({ lastUrl: url }), 1200);   // fresh page: link cleared, camera back
   }
 
   function onWriteFailed(url, e) {
@@ -267,7 +268,7 @@
               : 'Write failed. Hold the card still and try again.';
     $('tapText').textContent = msg; $('diag').textContent = e.name + ': ' + e.message; setStatus('Write failed', url);
     show('cancelBtns', false); show('nudgeBtns', false); show('retryBtns', true);
-    $('retryBtn').onclick = () => writeUrl(url);
+    $('retryBtn').onclick = () => reloadInto({ pendingUrl: url });
     if (navigator.vibrate) navigator.vibrate(300);
     beep(300, 250);
   }
@@ -292,8 +293,8 @@
     setStatus('Point at a QR code');
     state = 'scanning';
   }
-  $('cancelBtn').onclick = backToScanning;
-  $('giveUpBtn').onclick = backToScanning;
+  $('cancelBtn').onclick = () => reloadInto({});
+  $('giveUpBtn').onclick = () => reloadInto({});
 
   async function keepAwake() {
     try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
@@ -302,33 +303,54 @@
     if (document.visibilityState === 'visible' && state !== 'idle') keepAwake();
   });
 
-  $('startBtn').onclick = async () => {
-    const err = $('startErr'); err.textContent = '';
-    if (!('NDEFReader' in window)) {
-      err.textContent = 'This browser cannot write NFC. Open this page in Chrome on an Android phone with NFC turned on.';
-      return;
-    }
-    try {
-      // Ask for NFC permission now, while we have the button tap.
-      const probe = new NDEFReader(), pc = new AbortController();
-      await probe.scan({ signal: pc.signal }); pc.abort();
-    } catch (e) {
-      if (e.name === 'NotAllowedError') { err.textContent = 'NFC permission was blocked. Allow NFC for this site, then try again.'; return; }
-      if (e.name === 'NotReadableError') { err.textContent = 'NFC is off. Turn it on in your phone settings, then try again.'; return; }
+  async function nfcPermission() {
+    try { return (await navigator.permissions.query({ name: 'nfc' })).state; } catch (_) { return 'unknown'; }
+  }
+
+  async function begin(err) {
+    if (saved.pendingUrl) {           // came back from Retry: go straight to the card
+      show('overlay', false); keepAwake(); startWriting(saved.pendingUrl);
+      return true;
     }
     try {
       await startCamera();
       await initDecoder();
     } catch (e) {
       err.textContent = e.name === 'NotAllowedError' ? 'Camera permission was blocked. Allow the camera for this site, then try again.' : (e.message || String(e));
-      return;
+      return false;
     }
-    beep(1, 1); // unlock audio on this tap
     keepAwake();
     show('overlay', false);
     state = 'scanning';
     scanLoop();
+    return true;
+  }
+
+  $('startBtn').onclick = async () => {
+    const err = $('startErr'); err.textContent = '';
+    if (!('NDEFReader' in window)) {
+      err.textContent = 'This browser cannot write NFC. Open this page in Chrome on an Android phone with NFC turned on.';
+      return;
+    }
+    if (await nfcPermission() !== 'granted') {
+      // First time only: ask for NFC permission from this tap, then start on a fresh page
+      // so the permission check doesn't use up the page's one write.
+      try {
+        const probe = new NDEFReader(), pc = new AbortController();
+        await probe.scan({ signal: pc.signal }); pc.abort();
+      } catch (e) {
+        if (e.name === 'NotAllowedError') { err.textContent = 'NFC permission was blocked. Allow NFC for this site, then try again.'; return; }
+        if (e.name === 'NotReadableError') { err.textContent = 'NFC is off. Turn it on in your phone settings, then try again.'; return; }
+      }
+      reloadInto({});
+      return;
+    }
+    beep(1, 1); // unlock audio on this tap
+    await begin(err);
   };
+
+  // After an automatic reload, carry on without the Start screen.
+  if (saved.running && 'NDEFReader' in window) begin($('startErr'));
 })();
 </script>
 </body>
